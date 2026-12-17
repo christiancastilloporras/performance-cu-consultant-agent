@@ -1,0 +1,142 @@
+{
+  "title": "Cortex XSIAM Tenant Performance & CU Audit",
+  "tenant_name": "example-prod-xsiam",
+  "audit_window": "Last 7 Days",
+  "generated_at": "2026-12-17 18:00 UTC",
+  "cu_quota": {
+    "used": "1420",
+    "total": "2500",
+    "remaining": "1080",
+    "parallel": "2 / 4"
+  },
+  "executive_summary": "Daily Compute Unit usage is at 56.8% of quota, driven primarily by a midnight-spanning Cold Storage archive query and an auto-refreshing Data Lake widget. GUI latency is elevated due to disabled Cases & Issues Caching and one enrichment playbook holding workers via Sleep tasks, while a Kubernetes Fluent Bit HTTP feed experienced multi-hour ingestion gaps. Creating a single Performance Remediation Initiative will track all P0-P2 fixes across Platform, Detection, and Automation owners.",
+  "scorecard": [
+    {
+      "domain": "M1 CU / XQL",
+      "status": "Critical",
+      "impact": "CU",
+      "key_metric": "56.8% daily CU; 1 midnight cold_dataset query",
+      "top_action": "Reschedule cold_dataset query away from 00:00 UTC"
+    },
+    {
+      "domain": "M2 Correlation",
+      "status": "Medium",
+      "impact": "Both",
+      "key_metric": "284 active scheduled rules; 2 near-interval runtimes",
+      "top_action": "Convert filter-only rules to Real Time"
+    },
+    {
+      "domain": "M3 GUI / Dashboards",
+      "status": "High",
+      "impact": "Both",
+      "key_metric": "1 _lake_raw auto-refresh widget; Caching disabled",
+      "top_action": "Enable Server Settings Caching & add comp/limit"
+    },
+    {
+      "domain": "M4 BIOC / IOC",
+      "status": "Healthy",
+      "impact": "Low",
+      "key_metric": "Max rule hits 412/24h across 14 hosts (0 near caps)",
+      "top_action": "Maintain routine 72h host-spread monitoring"
+    },
+    {
+      "domain": "M5 Playbooks",
+      "status": "High",
+      "impact": "GUI & Automation Latency",
+      "key_metric": "18 waiting runs; 2 tasks using deprecated xdr-xql-*",
+      "top_action": "Set Run without a worker on Sleep & migrate xdr-xql-*"
+    },
+    {
+      "domain": "M6 Logs / Data",
+      "status": "High",
+      "impact": "Log Latency",
+      "key_metric": "p90 freshness 3,600s on Fluent Bit HTTP feed; 0 Broker failovers",
+      "top_action": "Enable filesystem buffering and retry limits on Fluent Bit"
+    }
+  ],
+  "findings": [
+    {
+      "id": "F-01",
+      "title": "Cold Storage Scheduled Query Spanning Midnight UTC",
+      "severity": "Critical",
+      "impact": "CU",
+      "affected": "Scheduled Query: Weekly_Cold_Archive_Sweep",
+      "evidence": "xql_query_center_history shows 23:50-00:50 UTC window on cold_dataset",
+      "root_cause": "Cold Storage queries bill 1 CU per 35 GB for every full UTC calendar day touched (2 full days billed for a 1-hour scan).",
+      "remediation": "Shift schedule to 01:00 UTC and constrain config timeframe within a single UTC calendar day."
+    },
+    {
+      "id": "F-02",
+      "title": "Stalled Enrichment Playbook Holding Workers & Using Deprecated XQL Commands",
+      "severity": "High",
+      "impact": "GUI & Automation Latency",
+      "affected": "Playbook: Custom_Alert_Enrichment (18 waiting runs)",
+      "evidence": "playbook_runs shows 18 waiting runs; Sleep task lacks Run without a worker; 2 tasks call xdr-xql-generic-query",
+      "root_cause": "Worker locks stall concurrent automations, while XQL Query Engine commands consume CU and deprecate in mid-January 2027.",
+      "remediation": "Check Run without a worker on Sleep, enable Quiet Mode, migrate xdr-xql-* to built-in runXQLQuery, and verify context size with !getInvPlaybookMetaData."
+    },
+    {
+      "id": "F-03",
+      "title": "Kubernetes Fluent Bit HTTP Collector Ingestion Gaps",
+      "severity": "High",
+      "impact": "Log Latency",
+      "affected": "Collector: FluentBit HTTP (Health Issue #10421)",
+      "evidence": "metrics_view shows p90 freshness 3,600s; DOMAIN_HEALTH alert #10421 recorded multi-hour drop",
+      "root_cause": "Transient network interruptions drop buffered memory chunks when filesystem storage and retry limits are unconfigured.",
+      "remediation": "Configure filesystem buffering (storage.type filesystem, storage.total_limit_size) and Retry_Limit on the Fluent Bit HTTP output plugin, and verify payload batches stay under 1 MiB.",
+      "doc_ref": "Context7 MCP -> Fluent Bit HTTP output & filesystem storage buffering docs"
+    }
+  ],
+  "xql_rewrites": [
+    {
+      "name": "Executive Endpoint Widget",
+      "original_xql": "dataset = xdr_data | fields *",
+      "optimized_xql": "config timeframe = 24h\n| dataset = xdr_data\n| filter event_type = ENUM.PROCESS\n| fields agent_hostname\n| comp count() as proc_events by agent_hostname\n| sort desc proc_events\n| limit 50",
+      "notes": "Added tight 24h timeframe, clustered event_type filter, early fields projection, comp aggregation, and explicit limit."
+    }
+  ],
+  "performance_initiative": {
+    "initiative_name": "PERF-2026-12 XSIAM Performance, Log Latency & CU Optimization",
+    "severity": "High",
+    "owner_team": "XSIAM Platform & Automation Engineering",
+    "linked_health_issue_ids": ["10421"],
+    "sla_config": "Create Initiative Timer (Domain = Initiative) + priority-ordered P0 (72h), P1 (14d), P2 (30d), P3 (60d) SLA goals",
+    "waves": [
+      {
+        "priority": "P0",
+        "target_sla": "72 Hours",
+        "owner": "Platform Lead",
+        "workstream": "F-01: Shift Cold Storage query window away from 00:00 UTC",
+        "exit_criteria": "Daily CU consumption drops below 30% of daily quota"
+      },
+      {
+        "priority": "P1",
+        "target_sla": "14 Days",
+        "owner": "Automation & Platform Leads",
+        "workstream": "F-02 & F-03: Fix Sleep worker locks, migrate xdr-xql-* commands, and enable Fluent Bit filesystem buffering",
+        "exit_criteria": "Zero waiting playbook runs >1h, zero xdr-xql-* tasks, and p90 freshness <300s"
+      }
+    ]
+  },
+  "roadmap": {
+    "quick_wins": [
+      "Shift midnight Cold Storage schedule to 01:00 UTC",
+      "Enable Settings -> Configurations -> General -> Server Settings -> Caching",
+      "Verify NTP sync and Fluent Bit buffering on delayed feeds"
+    ],
+    "short_term": [
+      "Enable Run without a worker on Sleep tasks and Quiet Mode on heavy playbooks",
+      "Migrate xdr-xql-* playbook commands to Cortex Built-In Commands before mid-January 2027",
+      "Add comp and limit to unaggregated custom XQL widgets"
+    ],
+    "governance": [
+      "Track remediation closure in the Performance Remediation Initiative",
+      "Run monthly zero-CU performance audits via the Agentic Assistant Hub",
+      "Configure per-user Query Management limits"
+    ]
+  },
+  "visibility_gaps": [
+    "Predefined dashboard widgets require exported Dashboard JSON or manual UI review.",
+    "Final Cold Storage and Notebooks billing reconciliation should be confirmed under Settings -> Configurations -> Data Management -> Compute Unit Consumption."
+  ]
+}

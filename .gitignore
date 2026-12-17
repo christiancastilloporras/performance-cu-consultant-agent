@@ -45,3 +45,26 @@ target/
 __pycache__/
 .coverage
 coverage/
+
+# Exported tenant audit reports and sensitive outputs
+*.html
+!examples/*.html
+*audit_report*
+*healthcheck*export*.json
+*dashboard_export*.json
+
+# Secrets, API keys, and local environment files
+.env
+.env.*
+*.key
+*.pem
+*api_key*
+*credentials*
+
+# Python & OS artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
